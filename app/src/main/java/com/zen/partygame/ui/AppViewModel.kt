@@ -16,6 +16,8 @@ import com.zen.partygame.game.Engine
 import com.zen.partygame.game.HostMsg
 import com.zen.partygame.game.Intent
 import com.zen.partygame.game.PROTO
+import com.zen.partygame.game.MAX_INTENT_CHARS
+import com.zen.partygame.game.RateLimit
 import com.zen.partygame.game.PlayerView
 import com.zen.partygame.game.TopicBank
 import com.zen.partygame.game.WireJson
@@ -100,6 +102,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ホスト側
     private val pendingNames = mutableMapOf<String, String>()
     private val connected = linkedSetOf<String>()
+    /** 送りすぎの相手を止める（1人ごと） */
+    private val limiter = RateLimit()
     // 管理者・荒らし対策（ホスト側）
     /** 管理者の接続 → 見ている参加者の id */
     private val admins = linkedMapOf<String, String>()
@@ -408,6 +412,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             is NetEvent.Disconnected -> {
+                limiter.forget(ev.endpointId)
                 pendingNames.remove(ev.endpointId); pendingAdmins.remove(ev.endpointId); pendingDevices.remove(ev.endpointId)
                 if (admins.remove(ev.endpointId) != null) return
                 if (connected.remove(ev.endpointId)) {
@@ -417,6 +422,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             is NetEvent.Received -> {
+                // 大きすぎる送信・送りすぎは読まない。しつこく続ける相手は切る
+                if (ev.bytes.size > MAX_INTENT_CHARS * 3) return
+                when (limiter.check(ev.endpointId, System.currentTimeMillis())) {
+                    RateLimit.Verdict.OK -> Unit
+                    RateLimit.Verdict.DROP -> return
+                    RateLimit.Verdict.KICK -> {
+                        limiter.forget(ev.endpointId)
+                        if (connected.remove(ev.endpointId)) { e.leave(ev.endpointId); publish() }
+                        admins.remove(ev.endpointId)
+                        l.disconnect(ev.endpointId); return
+                    }
+                }
                 if (ev.endpointId in admins) {
                     val op = runCatching { WireJson.decodeFromString(Intent.serializer(), ev.bytes.decodeToString()) }.getOrNull()
                     if (op is Intent.AdminOp) handleAdmin(e, ev.endpointId, op)

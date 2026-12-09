@@ -157,7 +157,7 @@ class Engine(
 
     private fun uniqueName(raw: String): String {
         // 🛡 は管理者の印なので、参加者の名前には使えない（「管理者」のふりを防ぐ）
-        val base = raw.replace("🛡", "").replace("\uFE0F", "").trim().replace("\n", " ").take(MAX_NAME_LEN).ifBlank { "P${players.size + 1}" }
+        val base = cleanText(raw.replace("🛡", "").replace("\uFE0F", ""), MAX_NAME_LEN).ifBlank { "P${players.size + 1}" }
         var name = base; var n = 2
         while (players.any { it.name == name }) name = "$base${n++}"
         return name
@@ -282,7 +282,7 @@ class Engine(
 
             // --- シンクロ ---
             is Intent.SyncAnswer -> if (phase == Phase.SYNC_ANSWER) {
-                val text = intent.text.trim().replace("\n", " ").take(MAX_ANSWER_LEN)
+                val text = cleanText(intent.text, MAX_ANSWER_LEN)
                 if (text.isNotEmpty() && answers[from] != text) {
                     answers[from] = text; changed()
                     if (answers.size >= players.size) revealSync()
@@ -321,7 +321,7 @@ class Engine(
             // --- みんなのものさし ---
             is Intent.ScaleHint -> if (phase == Phase.SCALE_HINT || phase == Phase.SCALE_PLAY) {
                 val c = scaleCards.firstOrNull { it.uid == intent.uid && it.owner == from && it.state == ScaleState.HELD }
-                val text = intent.text.trim().replace("\n", " ").take(MAX_SCALE_HINT_LEN)
+                val text = cleanText(intent.text, MAX_SCALE_HINT_LEN)
                 if (c != null && text.isNotEmpty() && c.hint != text) {
                     c.hint = text; changed()
                     if (phase == Phase.SCALE_HINT && scaleCards.all { it.hint.isNotEmpty() }) startScalePlay()
@@ -624,7 +624,7 @@ class Engine(
             val d = rawDrawing.take(MAX_DRAWING_CHARS)
             DrawEntry(id, name, kind, drawing = if (DRAWING_CHARS.matches(d)) d else "")
         } else {
-            val t = rawText.trim().replace("\n", " ").take(MAX_DRAW_TEXT_LEN)
+            val t = cleanText(rawText, MAX_DRAW_TEXT_LEN)
             DrawEntry(id, name, kind, text = t.ifEmpty { if (kind == DrawKind.WRITE) (suggestions[id] ?: "？") else "（わからない…）" })
         }
     }

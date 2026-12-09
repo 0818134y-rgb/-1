@@ -11,6 +11,39 @@ const val MAX_PLAYERS_NEARBY = 8
 const val MAX_PLAYERS_LOCAL = 12
 const val MAX_NAME_LEN = 10
 
+/** 受け取る1通の上限（文字数）。お絵かき1枚（16000字）＋余白。これより大きいものは読まずに捨てる */
+const val MAX_INTENT_CHARS = 24_000
+
+/**
+ * 人が打った文字を安全な形にそろえる。
+ * - 改行やタブなどの制御文字、見えない文字（幅ゼロ・文字の向きを変える文字など）を消す
+ *   （名前を見えなくする、なりすます、表示を逆向きにして別の文に見せる、を防ぐ）
+ * - 絵文字をつなぐ U+200D と、異体字セレクタ（U+FE00-FE0F）は残す
+ * - 上下に積み重なる記号（ザルゴ文字）は、1文字につき2個まで
+ * - 前後の空白を取り、続く空白は1つに。最後に max 文字で切る
+ */
+fun cleanText(raw: String, max: Int): String {
+    val sb = StringBuilder()
+    var marks = 0
+    for (c in raw) {
+        val cat = c.category
+        when {
+            c == '\n' || c == '\r' || c == '\t' -> { sb.append(' '); marks = 0 }
+            cat == CharCategory.CONTROL -> Unit
+            cat == CharCategory.FORMAT && c != '\u200D' -> Unit
+            c in '\uFE00'..'\uFE0F' -> sb.append(c)
+            cat == CharCategory.NON_SPACING_MARK || cat == CharCategory.ENCLOSING_MARK -> { if (marks++ < 2) sb.append(c) }
+            cat == CharCategory.SPACE_SEPARATOR || cat == CharCategory.LINE_SEPARATOR || cat == CharCategory.PARAGRAPH_SEPARATOR -> { sb.append(' '); marks = 0 }
+            else -> { sb.append(c); marks = 0 }
+        }
+    }
+    val out = sb.toString().replace(Regex(" {2,}"), " ").trim()
+    if (out.length <= max) return out
+    // 絵文字（サロゲートペア）の途中で切らない
+    val cut = if (out[max - 1].isHighSurrogate()) max - 1 else max
+    return out.take(cut).trim()
+}
+
 val WireJson = Json {
     classDiscriminator = "t"
     ignoreUnknownKeys = true

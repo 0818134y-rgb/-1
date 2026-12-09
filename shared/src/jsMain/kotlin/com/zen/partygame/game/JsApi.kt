@@ -27,6 +27,7 @@ class JsHost(roomCode: String, topicsJson: String) {
     fun leave(id: String) = engine.leave(id)
     /** @return 状態が変わったら true */
     fun apply(from: String, intentJson: String): Boolean {
+        if (intentJson.length > MAX_INTENT_CHARS) return false   // 大きすぎる送信は読まない
         val intent = runCatching { WireJson.decodeFromString(Intent.serializer(), intentJson) }.getOrNull() ?: return false
         return engine.apply(from, intent)
     }
@@ -50,6 +51,15 @@ class JsHost(roomCode: String, topicsJson: String) {
 }
 
 @JsExport fun protoVersion(): Int = PROTO
+
+/**
+ * 参加者側：ホストから届いた画面の情報を、決まった形に作り直す（形が違えば ""）。
+ * 数のはずの所に文字（HTML）が入っているなど、細工されたホストから画面を書きかえられるのを防ぐ。
+ */
+@JsExport fun normalizeView(viewJson: String): String = runCatching {
+    if (viewJson.length > 4_000_000) return ""
+    WireJson.encodeToString(PlayerView.serializer(), WireJson.decodeFromString(PlayerView.serializer(), viewJson))
+}.getOrDefault("")
 
 /** 管理者の確認に使う値（公開鍵・参加禁止リストの場所・署名の有効時間） */
 @JsExport fun adminConfigJson(): String = buildJsonObject {

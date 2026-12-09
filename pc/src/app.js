@@ -229,10 +229,15 @@
   function isBanned(h) { return !!h && (S.sessionBans.has(h) || BANS.bans.some(function (b) { return b.h === h; })); }
   function b64bytes(b64) { const s = atob(b64); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
   /** 管理者の署名を確かめる（ECDSA P-256 / SHA-256） */
+  const usedNonces = new Map();   // 一度使われた管理者の署名（使い回しを断る）
   function verifyAdmin(code, peerId, a) {
-    if (!a || !(window.crypto && crypto.subtle) || Math.abs(Date.now() - a.ts) > ADM.windowMs) return Promise.resolve(false);
+    const now = Date.now();
+    if (!a || !(window.crypto && crypto.subtle) || Math.abs(now - a.ts) > ADM.windowMs || !a.nonce) return Promise.resolve(false);
+    usedNonces.forEach(function (t, n) { if (now - t > ADM.windowMs * 2) usedNonces.delete(n); });
+    if (usedNonces.has(a.nonce)) return Promise.resolve(false);
     return crypto.subtle.importKey('spki', b64bytes(ADM.publicKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
       .then(function (key) { return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, b64bytes(a.sig), new TextEncoder().encode(G.adminMessage(code, peerId, a.ts, a.nonce))); })
+      .then(function (ok) { if (ok) usedNonces.set(a.nonce, now); return ok; })
       .catch(function () { return false; });
   }
   function sendAdminView(id) {
@@ -418,7 +423,11 @@
         break;
       case 'data': {
         let m = null; try { m = JSON.parse(e.text); } catch (err) { return; }
-        if (m.t === 'view') { S.busy = false; setView(m.view); }
+        if (m.t === 'view') {
+          // 届いた画面を決まった形に作り直してから使う（細工されたホスト対策）。形が違うものは捨てる
+          const nv = G.normalizeView(JSON.stringify(m.view)); if (!nv) return;
+          S.busy = false; setView(JSON.parse(nv));
+        }
         else if (m.t === 'bye') { resetNet(); S.view = null; S.page = 'title'; closeModal(); render(); toast(m.reason); }
         else if (m.t === 'notice') toast(T.apply(null, [String(m.text || '')].concat(m.args || [])));
         break;
@@ -432,7 +441,10 @@
 
   // ================= 広告 =================
 
-  const adsOn = !!(CFG.adsenseClient && /^https?:/.test(location.protocol));
+  // 他のサイトに埋め込まれて（iframe）開かれたときは広告を出さない。広告を勝手に押させる詐欺に使われ、広告の契約を止められるのを防ぐ
+  // （ゲーム投稿サイト版は広告なし、CrazyGames 版は CrazyGames の仕組みで出すので、ここには関係しない）
+  const FRAMED = (function () { try { return window.top !== window.self; } catch (e) { return true; } })();
+  const adsOn = !!(CFG.adsenseClient && /^https?:/.test(location.protocol)) && !FRAMED;
   let adsLoaded = false;
   function loadAds() {
     if (!adsOn || adsLoaded) return; adsLoaded = true;
@@ -457,7 +469,7 @@
   const $banner = document.getElementById('banner');
   let bannerReady = false;
   /** 広告サービスの管理画面でコピーした広告タグ（HTML）を差し込む。innerHTML では script が動かないので作り直す */
-  const TAGS = CFG.adTags || {};
+  const TAGS = FRAMED ? {} : (CFG.adTags || {});
   function injectTag(el, html) {
     // 忍者AdMax の t.js は1ページで1回しか広告を取りに行かないので、2つ目以降の広告（休憩画面など）のために印を消してから読み直す
     if (html.indexOf('admax') >= 0) { try { window.__admax_tag__ = undefined; window.admaxads = []; } catch (e) {} }

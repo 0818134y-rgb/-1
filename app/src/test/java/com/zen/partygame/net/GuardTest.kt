@@ -19,6 +19,8 @@ class GuardTest {
 
     @Test fun acceptsRealAdminSignature() {
         assertTrue(Guard.verifyAdmin("123456", "zpga-test", proof, now = ts + 1000))
+        // 同じ署名の2回目（盗み見た申し込みの再送）は断る
+        assertFalse(Guard.verifyAdmin("123456", "zpga-test", proof, now = ts + 2000))
     }
 
     @Test fun rejectsTamperedOrExpired() {

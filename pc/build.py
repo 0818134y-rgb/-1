@@ -60,7 +60,7 @@ open(os.path.join(G, 'sitemap.xml'), 'w').write('<?xml version="1.0" encoding="U
 sys.path.insert(0, HERE); import pages
 # 読みもののページの広告：スマホならスマホ向けの枠、PC なら PC 向けの枠を、開いた端末で選んで差し込む
 _sp = AD_TAGS['page'] or AD_TAGS['bannerSp'] or AD_TAGS['bannerPc']; _pc = AD_TAGS['bannerPc'] or _sp
-PAGE_AD = ('<div id="pgad"></div><script>(function(){var m=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));'
+PAGE_AD = ('<div id="pgad"></div><script>(function(){try{if(top!==self)return}catch(e){return}var m=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));'
            'var el=document.getElementById("pgad");el.innerHTML=m?%s:%s;el.querySelectorAll("script").forEach(function(o){var s=document.createElement("script");'
            'for(var i=0;i<o.attributes.length;i++)s.setAttribute(o.attributes[i].name,o.attributes[i].value);s.text=o.textContent;o.replaceWith(s);});'
            'if(!m&&innerWidth<760){el.style.transform="scale("+((innerWidth-24)/728)+")";el.style.transformOrigin="center top";}})();</script>'
@@ -111,6 +111,7 @@ files.sort(); h = hashlib.sha256()
 for f in files: h.update(f.encode()); h.update(open(os.path.join(G, f), 'rb').read())
 cache = 'pg-%s-%s' % (VERSION, h.hexdigest()[:10])
 files = [f for f in files if not f.startswith('bgm/') or f.endswith('.js')]   # BGM は重いので、流したときに保存する
+files = [f for f in files if f not in ('CNAME', 'app-ads.txt', 'ads.txt')]          # サイトの設定ファイルは保存しない
 open(os.path.join(G, 'sw.js'), 'w', encoding='utf-8').write('''/* パーティーゲーム：ホーム画面から開いたときもすぐ起動できるよう、ゲームのファイルを端末に保存する */
 const CACHE = '%s';
 const FILES = %s;
@@ -118,6 +119,7 @@ self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c =>
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('pg-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin) return;   // 通信（PeerJS）や広告はそのまま通す
+  if (/^\\/cqb-[a-z0-9]+\\//.test(u.pathname)) return;   // 別のゲーム（大きいので保存しない）
   // 画面・設定・プログラムは「通信できれば最新を取りに行き、だめなら保存分」。画像などは保存分を先に使う
   const fresh = e.request.mode === 'navigate' || /\\.(html|js|css|webmanifest)$/.test(u.pathname) || u.pathname.endsWith('/');
   if (fresh) { e.respondWith(caches.open(CACHE).then(c => fetch(e.request).then(res => { if (res.ok) c.put(e.request, res.clone()); return res; }).catch(() => c.match(e.request, { ignoreSearch: true })))); return; }

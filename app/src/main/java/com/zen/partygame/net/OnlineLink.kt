@@ -42,6 +42,17 @@ class OnlineLink(context: Context) : Link {
         web = WebView(app).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // 通信用の見えないページなので、ファイル・他のページ・新しい窓は一切使わせない
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.setGeolocationEnabled(false)
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // 別のページへの移動は止める（AndroidNet を他のページから呼ばせない）
+            webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) = true
+            }
             addJavascriptInterface(Bridge(), "AndroidNet")
             // https のふりをした置き場所から読み込む（WebRTC は安全な場所でしか動かないため）
             loadDataWithBaseURL("https://partygame.invalid/", html, "text/html", "utf-8", null)

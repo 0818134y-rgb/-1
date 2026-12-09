@@ -53,13 +53,21 @@ object Guard {
     fun verifyAdmin(roomCode: String, peerId: String, p: AdminProof?, now: Long = System.currentTimeMillis()): Boolean {
         if (p == null) return false
         if (kotlin.math.abs(now - p.ts) > Admin.SIG_WINDOW_MS) return false
-        return runCatching {
+        if (p.nonce.isEmpty()) return false
+        synchronized(usedNonces) {   // 同じ署名の使い回し（盗み見た申し込みの再送）を断る
+            usedNonces.entries.removeAll { now - it.value > Admin.SIG_WINDOW_MS * 2 }
+            if (p.nonce in usedNonces) return false
+        }
+        val ok = runCatching {
             val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.decode(Admin.PUBLIC_KEY, Base64.DEFAULT)))
             val s = Signature.getInstance("SHA256withECDSA")
             s.initVerify(key); s.update(Admin.message(roomCode, peerId, p.ts, p.nonce).toByteArray())
             s.verify(rawToDer(Base64.decode(p.sig, Base64.NO_WRAP)))
         }.getOrDefault(false)
+        if (ok) synchronized(usedNonces) { usedNonces[p.nonce] = now }
+        return ok
     }
+    private val usedNonces = LinkedHashMap<String, Long>()
 
     /** 管理者アプリ：申し込みに付ける署名を作る（privateKey = PKCS#8 を base64） */
     fun signAdmin(privateKey: String, roomCode: String, peerId: String): AdminProof {

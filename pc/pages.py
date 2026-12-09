@@ -54,7 +54,7 @@ def page(title, body, head_extra='', ad='', lang='ja', base='howto', desc_overri
     lang_links = langs
     langs = ' '.join(f'<a href="{fname(base, l)}"{" style=\"color:var(--soft)\"" if l == lang else ""}>{LANG_LABEL[l]}</a>' for l in lang_links)
     return f'''<!doctype html>
-<html lang="{hl}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<html lang="{hl}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{html.escape(title)}{('｜' + brand) if brand_title else ''}</title><meta name="theme-color" content="#15102D"><link rel="icon" href="icons/icon-192.png">
 <meta name="description" content="{html.escape(desc)}">{alt}
 {head_extra}{head_more}<style>{CSS}</style></head><body>
